@@ -75,7 +75,7 @@ jobs:
             --title "$TITLE" \
             --body "Closes #${ISSUE_NUMBER}
 
-Implemented by OpenCode after the diagnosis in issue #${ISSUE_NUMBER}."
+          Implemented by OpenCode after the diagnosis in issue #${ISSUE_NUMBER}."
           PR_URL=$(gh pr view "$BRANCH" --json url --jq .url)
           gh issue comment "$ISSUE_NUMBER" \
             --body "OpenCode implementation is ready for review: ${PR_URL}"
