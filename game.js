@@ -302,4 +302,8 @@ document.addEventListener('keydown', e => {
 restartBtn.addEventListener('click', init);
 
 console.log('Tetris game initialized.');
+
+
+
+
 init();

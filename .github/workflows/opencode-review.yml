@@ -24,12 +24,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+
           set -euo pipefail
+
           gh pr diff "$PR_NUMBER" > pr.diff
           opencode run --standalone --archived --model opencode/big-pickle \
             -f pr.diff \
             "Review the attached pull request diff for correctness, bugs and missing tests. You may inspect files in the checkout for context. Cite file and line for each finding. If there are no findings, reply exactly NO FINDINGS." \
             | tee review.md
+          test -s review.md || { echo "OpenCode returned an empty review." >&2; exit 1; }
 
       - name: Post comment
         env:
