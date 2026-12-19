@@ -1,0 +1,51 @@
+name: OpenCode issue diagnosis
+
+on:
+  issues:
+    types: [opened]
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Install OpenCode
+        run: npm install --global @opencode/cli
+
+      - name: Diagnose issue
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          gh issue view "$ISSUE_NUMBER" --json title,body > issue.json
+          opencode run --standalone --archived --model opencode/big-pickle \
+            --file issue.json \
+            "You are diagnosing a GitHub issue for this repository. Do NOT modify files and do NOT run git commands. Read the attached issue and inspect the checkout for context, then reply with: (1) a short summary of the request, (2) the likely root cause or what needs to change, (3) the files that would probably be touched, (4) a concrete implementation plan, (5) any open questions or risks. Cite file paths and line numbers where relevant." \
+            | tee diagnosis.md
+
+      - name: Post diagnosis comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          gh issue comment "$ISSUE_NUMBER" --body-file diagnosis.md
+
+      - name: Mark issue as diagnosed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          gh label create "opencode:diagnosed" \
+            --color "0E8A16" \
+            --description "OpenCode has posted a diagnosis for this issue" || true
+          gh issue edit "$ISSUE_NUMBER" --add-label "opencode:diagnosed"

@@ -1,0 +1,81 @@
+name: OpenCode issue implementation
+
+on:
+  issue_comment:
+    types: [created]
+
+jobs:
+  implement:
+    if: >-
+      github.event.issue.pull_request == null &&
+      startsWith(github.event.comment.body, '@opencode implement') &&
+      github.actor != 'github-actions[bot]' &&
+      contains(github.event.issue.labels.*.name, 'opencode:diagnosed') &&
+      (github.event.comment.author_association == 'OWNER' ||
+       github.event.comment.author_association == 'MEMBER' ||
+       github.event.comment.author_association == 'COLLABORATOR')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Install OpenCode
+        run: npm install --global @opencode/cli
+
+      - name: Build issue context
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          gh issue view "$ISSUE_NUMBER" --json title,body > issue.json
+          gh issue view "$ISSUE_NUMBER" --comments --json comments > comments.json
+          {
+            echo "## Issue"
+            jq -r '"Title: \(.title)\n\n\(.body)"' issue.json
+            echo
+            echo "## Comments (the OpenCode diagnosis is one of them)"
+            jq -r '.comments[] | "[\(.author.login)] \(.body)\n"' comments.json
+          } > context.md
+
+      - name: Implement and open PR
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BRANCH="opencode/issue-${ISSUE_NUMBER}-${GITHUB_RUN_ID}"
+          git checkout -b "$BRANCH"
+          opencode run --standalone --archived --auto --model opencode/big-pickle \
+            --file context.md \
+            "Implement the change requested in the attached GitHub issue. Use the prior OpenCode diagnosis in the comments as context. You may edit, add and delete files in the checkout. Do NOT run git commands and do NOT create commits; the workflow will do that. Keep changes focused and add or adjust tests when appropriate. If something is unclear, make the safest reasonable assumption and continue." \
+            | tee implementation.md
+          if [ -z "$(git status --porcelain)" ]; then
+            gh issue comment "$ISSUE_NUMBER" \
+              --body "OpenCode ran but produced no code changes. Nothing was committed. Check the workflow log for details."
+            exit 1
+          fi
+          git add -A
+          git commit -m "feat: implement issue #${ISSUE_NUMBER}"
+          git push -u origin "$BRANCH"
+          TITLE=$(jq -r '.title' issue.json)
+          gh pr create \
+            --base "$BASE_BRANCH" \
+            --head "$BRANCH" \
+            --title "$TITLE" \
+            --body "Closes #${ISSUE_NUMBER}
+
+Implemented by OpenCode after the diagnosis in issue #${ISSUE_NUMBER}."
+          PR_URL=$(gh pr view "$BRANCH" --json url --jq .url)
+          gh issue comment "$ISSUE_NUMBER" \
+            --body "OpenCode implementation is ready for review: ${PR_URL}"
